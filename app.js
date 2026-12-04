@@ -17,7 +17,7 @@ async function load(){
  const res=await fetch('https://api.github.com/repos/'+repo+'/issues?state=all&sort=created&direction=desc&per_page=100&page='+page,{cache:'no-store'});
  if(!res.ok)throw Error();const items=await res.json();
  for(const item of items){if(item.pull_request||item.user.login.toLowerCase()!=='aoiberyll'||!item.title.startsWith('Rekod kilang '))continue;
- const d=item.title.slice(12);if(!validDate(d)||records.has(d))continue;
+ const d=item.title.slice('Rekod kilang '.length);if(!validDate(d)||records.has(d))continue;
  try{const r=JSON.parse(item.body);if(Array.isArray(r)&&r.length===8&&r.every(x=>Number.isFinite(x)&&x>=0))records.set(d,r);}catch{}}
  if(items.length<100)break;}
  rows.clear();for(const entry of records)rows.set(...entry);ready=true;state.textContent='';render();
@@ -54,3 +54,4 @@ function render(){let [p,arg,metric]=location.hash.slice(1).split('/');p=p||'uta
  location.href=web+'/issues/new?'+new URLSearchParams({title:'Rekod kilang '+d,body:JSON.stringify(r)});};}
 window.addEventListener('hashchange',e=>{if(!history.state)history.replaceState({internal:true},'');render();});
 state.textContent='Memuatkan rekod GitHub…';render();load();
+
