@@ -17,10 +17,10 @@ async function load(){
  const res=await fetch('https://api.github.com/repos/'+repo+'/issues?state=all&sort=created&direction=desc&per_page=100&page='+page,{cache:'no-store'});
  if(!res.ok)throw Error();const items=await res.json();
  for(const item of items){if(item.pull_request||item.user.login.toLowerCase()!=='aoiberyll'||!item.title.startsWith('Rekod kilang '))continue;
- const d=item.title.slice('Rekod kilang '.length);if(!validDate(d)||records.has(d))continue;
- try{const r=JSON.parse(item.body);if(Array.isArray(r)&&r.length===8&&r.every(x=>Number.isFinite(x)&&x>=0))records.set(d,r);}catch{}}
+ const d=item.title.slice('Rekod kilang '.length);if(!validDate(d))continue;
+ try{const payload=JSON.parse(item.body);const r=Array.isArray(payload)?payload:payload?.values;if(Array.isArray(r)&&r.length===8&&r.every(x=>Number.isFinite(x)&&x>=0)){if(!records.has(d))records.set(d,r);if(validDate(payload?.from)&&payload.from!==d&&!records.has(payload.from))records.set(payload.from,null);}}catch{}}
  if(items.length<100)break;}
- rows.clear();for(const entry of records)rows.set(...entry);ready=true;state.textContent='';render();
+ rows.clear();for(const entry of records)if(entry[1])rows.set(...entry);ready=true;state.textContent='';render();
  }catch{state.innerHTML='Rekod GitHub gagal dimuatkan. <button onclick="load()">Cuba lagi</button>';}}
 function dateInput(d,route){return '<input aria-label="Tarikh" type="date" min="2024-01-01" max="'+today+'" value="'+d+'" onchange="if(this.validity.valid && this.value)location.hash=\''+route+'/\'+this.value">';}
 function daily(d){let body='',s=opening(d.slice(0,8)+'01');for(let day=1;day<=+d.slice(8);day++){
@@ -37,7 +37,7 @@ function monthlyGraph(m,metric){const prev=new Date(Date.UTC(+m.slice(0,4),+m.sl
  const note=!has(m+'-01',stop)||!has(prev+'-01',last)?'Rekod perbandingan belum lengkap':a===b?'Tiada perubahan berbanding bulan lalu':b?fmt(Math.abs(a-b)*100/b)+'% lebih '+(a>b?'tinggi':'rendah')+' berbanding bulan lalu':'Jumlah bulan lalu ialah 0 kg';
  return '<h1>Graf Bulanan</h1><input aria-label="Bulan" type="month" min="2024-01" max="'+month+'" value="'+m+'" onchange="if(this.validity.valid&&this.value)location.hash=\'grafbulan/\'+this.value"><nav>'+card('grafbulan/'+m+'/padi','Padi masuk')+card('grafbulan/'+m+'/beras','Hasil beras')+'</nav><h2>'+(metric==='beras'?'Hasil beras':'Padi masuk')+'</h2><p>'+note+'</p>'+bar(m+'-01 hingga '+stop,a,max)+bar(prev+'-01 hingga '+last,b,max,true);}
 function editor(d){const r=rows.get(d)||zero(),labels=['Padi masuk','Padi kisar',...grades.map(g=>'Hasil '+g),...grades.map(g=>'Keluar '+g)];
- return '<h1>Catatan kilang</h1><p>Aoiberyll · Sahkan catatan melalui akaun GitHub anda.</p>'+dateInput(d,'admin')+'<form id="entry">'+['Padi (kg)','Hasil kisar (kg)','Beras keluar (kg)'].map((title,j)=>'<fieldset><legend>'+title+'</legend>'+labels.map((label,i)=>(j===0?i<2:j===1?i>=2&&i<5:i>=5)?'<label>'+label+'<input required type="number" min="0" step=".001" name="v'+i+'" value="'+r[i]+'"></label>':'').join('')+'</fieldset>').join('')+'<p id="error" role="alert"></p><button class="save">Sahkan di GitHub</button></form><p>Tekan Create di GitHub untuk simpan. Catatan baharu bagi tarikh yang sama menggantikan nilai terdahulu. Kembali ke sini dan muat semula selepas disimpan.</p>';}
+ return '<button id="logout">Log keluar</button><h1>Catatan kilang</h1><p>Aoiberyll · Sahkan catatan melalui akaun GitHub anda.</p>'+dateInput(d,'admin')+editList(d)+'<form id="entry">'+['Padi (kg)','Hasil kisar (kg)','Beras keluar (kg)'].map((title,j)=>'<fieldset><legend>'+title+'</legend>'+labels.map((label,i)=>(j===0?i<2:j===1?i>=2&&i<5:i>=5)?'<label>'+label+'<input required type="number" min="0" step=".001" name="v'+i+'" value="'+r[i]+'"></label>':'').join('')+'</fieldset>').join('')+'<p id="error" role="alert"></p><button class="save">Sahkan di GitHub</button></form><p>Tekan Create di GitHub untuk simpan. Catatan baharu bagi tarikh yang sama menggantikan nilai terdahulu. Kembali ke sini dan muat semula selepas disimpan.</p>';}
 function render(){let [p,arg,metric]=location.hash.slice(1).split('/');p=p||'utama';const d=validDate(arg||'')?arg:today,y=Number(arg)>=2024&&Number(arg)<=year?Number(arg):year;
  let content='';nav.innerHTML=p==='utama'?'':links;
  if(p==='utama')content='<div class="hero"><img class="grain" src="butir.jpg" alt=""><section><h1>Kilang Padi SLDB</h1><p>Rekod Keluar Masuk Padi dan Beras</p><nav>'+links+'</nav></section><img class="photo" src="tangkai.jpg" alt="Tangkai padi matang"></div>';
@@ -47,11 +47,34 @@ function render(){let [p,arg,metric]=location.hash.slice(1).split('/');p=p||'uta
  else if(p==='bulanan'){content='<h1>Rekod Bulanan '+y+'</h1>'+card('grafbulan/'+(y===year?month:y+'-12'),'Lihat graf')+'<div class="grid">'+months.map((name,i)=>{const m=y+'-'+pad(i+1);return m>month?'<span class="card">'+name+'<small>Belum bermula</small></span>':card('harian/'+cutoff(m),name,m===month?'Bulan semasa':'');}).join('')+'</div>';}
  else if(ready&&p==='harian')content=daily(d);
  else if(ready&&p==='grafbulan')content=monthlyGraph(/^\d{4}-(0[1-9]|1[0-2])$/.test(arg)&&arg>='2024-01'&&arg<=month?arg:month,metric);
+ else if(p==='admin' && !unlocked)content=loginPage();
  else if(ready&&p==='admin')content=editor(d);
- view.innerHTML=(p==='utama'?'':'<nav class="crumb"><a href="#utama">Utama</a><button id="back">Kembali</button></nav>')+content;
+ view.innerHTML=(p==='utama'?'':'<nav class="crumb"><button id="back">Kembali</button></nav>')+content;
  if(document.querySelector('#back'))back.onclick=()=>{if(history.state?.internal)history.back();else location.hash='utama';};
- const f=document.querySelector('#entry');if(f)f.onsubmit=e=>{e.preventDefault();const r=zero().map((_,i)=>Number(f.elements['v'+i].value));const candidate=new Map(rows);candidate.set(d,r);const stock=[0,0,0,0];for(const key of [...candidate.keys()].sort()){advance(stock,candidate.get(key));if(stock.some(n=>n<-.00001)){document.querySelector('#error').textContent='Baki stok menjadi negatif pada '+key+'. Semak jumlah atau rekod sebelumnya.';return;}}
- location.href=web+'/issues/new?'+new URLSearchParams({title:'Rekod kilang '+d,body:JSON.stringify(r)});};}
+ bindAdmin();
+ const f=document.querySelector('#entry');if(f)f.onsubmit=e=>{e.preventDefault();const r=zero().map((_,i)=>Number(f.elements['v'+i].value));if(!unlocked)return;const candidate=new Map(rows);const target=document.querySelector('#dest')?.value||d;if(!validDate(target)||(target!==d&&rows.has(target))){document.querySelector('#error').textContent='Pilih tarikh sah yang belum mempunyai rekod.';return;}candidate.delete(d);candidate.set(target,r);const stock=[0,0,0,0];for(const key of [...candidate.keys()].sort()){advance(stock,candidate.get(key));if(stock.some(n=>n<-.00001)){document.querySelector('#error').textContent='Baki stok menjadi negatif pada '+key+'. Semak jumlah atau rekod sebelumnya.';return;}}
+ location.href=web+'/issues/new?'+new URLSearchParams({title:'Rekod kilang '+target,body:JSON.stringify(target===d?r:{from:d,values:r})});};}
+
+let unlocked=false;
+function loginPage(){return '<h1>Log masuk</h1><form id="login"><label>Nama pengguna<input name="username" required autocomplete="username"></label><label>Kata laluan<input name="password" type="password" required autocomplete="current-password"></label><button class="save">Log masuk</button><p role="alert" id="warn"></p></form>';}
+function editList(d){
+ const dates=[...rows.keys()].sort().reverse();
+ return '<p><label>Sunting rekod terdahulu<select id="choose"><option value="">Pilih tarikh rekod</option>'+dates.map(date=>'<option value="'+date+'">'+date.split('-').reverse().join('/')+'</option>').join('')+'</select></label></p>'+(rows.has(d)?'<p>Menyunting rekod sedia ada. Ubah nilai yang perlu sahaja.</p><label>Tarikh rekod selepas pembetulan<input type="date" id="dest" min="2024-01-01" max="'+today+'" value="'+d+'"></label>':'<p>Catatan baharu</p>');
+}
+function bindAdmin(){
+ const login=document.querySelector('#login');
+ if(login)login.onsubmit=async e=>{
+ e.preventDefault();const enc=new TextEncoder();
+ const key=await crypto.subtle.importKey('raw',enc.encode(login.password.value),'PBKDF2',false,['deriveBits']);
+ const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:enc.encode('faa01f4ae67576aba19c1f78854aa0b5'),iterations:600000,hash:'SHA-256'},key,256);
+ const hash=Array.from(new Uint8Array(bits),x=>x.toString(16).padStart(2,'0')).join('');
+ if(login.username.value.trim()==='Aoiberyll'&&hash==='cf48d36edc98a29250fa7f8b99dfb2dabaa0b8d19232341fad7f477830a4144f'){unlocked=true;render();}else{login.password.value='';document.querySelector('#warn').textContent='Nama pengguna atau kata laluan salah.';}
+ };
+ const logout=document.querySelector('#logout');if(logout)logout.onclick=()=>{unlocked=false;render();};
+ const choose=document.querySelector('#choose');if(choose)choose.onchange=()=>{if(choose.value)location.hash='admin/'+choose.value;};
+}
+
 window.addEventListener('hashchange',e=>{if(!history.state)history.replaceState({internal:true},'');render();});
 state.textContent='Memuatkan rekod GitHub…';render();load();
+
 
